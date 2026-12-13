@@ -1,0 +1,3 @@
+data/classroom-store*.json
+data/classroom-store*.json.tmp
+.playwright-mcp/
