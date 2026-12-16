@@ -40,6 +40,16 @@ function persistStore() {
   fs.renameSync(tempFile, dataFile);
 }
 
+function hasCurrentProjectData(person) {
+  return Boolean(person.progress?.stage1 || person.result?.stage1);
+}
+
+function isLegacyParticipant(person) {
+  const hasOldProgress = Boolean(person.progress && !person.progress.stage1);
+  const hasOldResult = Boolean(person.result && !person.result.stage1);
+  return !hasCurrentProjectData(person) && (hasOldProgress || hasOldResult);
+}
+
 function send(res, status, payload) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -68,7 +78,7 @@ function readBody(req) {
 
 function rosterPayload() {
   return {
-    participants: Object.values(store.participants).map(person => ({
+    participants: Object.values(store.participants).filter(person => !isLegacyParticipant(person)).map(person => ({
       id: person.id,
       classNumber: Number(person.id[1]),
       studentNumber: Number(person.id.slice(-2)),
@@ -76,7 +86,7 @@ function rosterPayload() {
       progress: person.progress || null,
       result: person.result || null,
     })).sort((a, b) => a.classNumber - b.classNumber || a.studentNumber - b.studentNumber),
-    results: store.results,
+    results: store.results.filter(result => result.stage1),
     capacity: { classes: 5, studentsPerClass: 25, total: 125 },
   };
 }
@@ -90,6 +100,9 @@ async function handleApi(req, res, url) {
     const id = String(body.id || '').trim();
     if (String(body.code || '').trim().toUpperCase() !== code) return send(res, 401, { error: '접속 코드를 다시 확인해 주세요.' });
     if (!validStudentId.test(id)) return send(res, 400, { error: '학번을 확인해 주세요. 예: 1102 (1반 02번)' });
+    const classNumber = Number(id[1]);
+    const inClass = Object.values(store.participants).filter(person => Number(person.id[1]) === classNumber && !isLegacyParticipant(person)).length;
+    if (!store.participants[id] && inClass >= 25) return send(res, 409, { error: `${classNumber}반은 이미 25명이 참여 중이에요.` });
     const person = store.participants[id] || { id, joinedAt: Date.now(), progress: null, result: null };
     person.lastSeenAt = Date.now();
     store.participants[id] = person;
@@ -114,7 +127,7 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     const result = body.result;
     const id = String(result?.id || '').trim();
-    if (!validStudentId.test(id) || !result || !result.rooms) return send(res, 400, { error: '학습 결과 내용을 확인해 주세요.' });
+    if (!validStudentId.test(id) || !result) return send(res, 400, { error: '학습 결과 내용을 확인해 주세요.' });
     const person = store.participants[id] || { id, joinedAt: Date.now() };
     person.result = result;
     person.progress = body.progress || person.progress || null;
@@ -153,4 +166,4 @@ const server = http.createServer(async (req, res) => {
 });
 
 const port = Number(process.env.PORT || 3000);
-server.listen(port, '0.0.0.0', () => console.log(`Solar Quest listening on ${port}`));
+server.listen(port, '0.0.0.0', () => console.log(`Eco Farm classroom listening on ${port}`));
