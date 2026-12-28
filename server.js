@@ -6,7 +6,7 @@ const root = __dirname;
 const dataDir = path.join(root, 'data');
 const dataFile = path.join(dataDir, 'classroom-store-classroom-1.json');
 const code = 'STAR27';
-const validStudentId = /^1[1-5](?:0[1-9]|1[0-9]|2[0-5])$/;
+const validStudentId = /^1(?:0[7-9]|1[0-3])(?:0[1-9]|[12][0-9]|30)$/;
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -77,17 +77,18 @@ function readBody(req) {
 }
 
 function rosterPayload() {
+  const currentParticipants = Object.values(store.participants).filter(person => validStudentId.test(String(person.id || '')) && !isLegacyParticipant(person));
   return {
-    participants: Object.values(store.participants).filter(person => !isLegacyParticipant(person)).map(person => ({
+    participants: currentParticipants.map(person => ({
       id: person.id,
-      classNumber: Number(person.id[1]),
-      studentNumber: Number(person.id.slice(-2)),
+      classNumber: Number(person.id.slice(1, 3)),
+      studentNumber: Number(person.id.slice(3)),
       joinedAt: person.joinedAt,
       progress: person.progress || null,
       result: person.result || null,
     })).sort((a, b) => a.classNumber - b.classNumber || a.studentNumber - b.studentNumber),
-    results: store.results.filter(result => result.stage1),
-    capacity: { classes: 5, studentsPerClass: 25, total: 125 },
+    results: store.results.filter(result => validStudentId.test(String(result.id || '')) && result.stage1),
+    capacity: { classes: 7, studentsPerClass: 30, total: 210 },
   };
 }
 
@@ -99,10 +100,12 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     const id = String(body.id || '').trim();
     if (String(body.code || '').trim().toUpperCase() !== code) return send(res, 401, { error: '접속 코드를 다시 확인해 주세요.' });
-    if (!validStudentId.test(id)) return send(res, 400, { error: '학번을 확인해 주세요. 예: 1102 (1반 02번)' });
-    const classNumber = Number(id[1]);
-    const inClass = Object.values(store.participants).filter(person => Number(person.id[1]) === classNumber && !isLegacyParticipant(person)).length;
-    if (!store.participants[id] && inClass >= 25) return send(res, 409, { error: `${classNumber}반은 이미 25명이 참여 중이에요.` });
+    if (!validStudentId.test(id)) return send(res, 400, { error: '5자리 학번을 확인해 주세요. 예: 10701 (1학년 7반 01번)' });
+    const classNumber = Number(id.slice(1, 3));
+    const currentParticipants = Object.values(store.participants).filter(person => validStudentId.test(String(person.id || '')) && !isLegacyParticipant(person));
+    const inClass = currentParticipants.filter(person => Number(person.id.slice(1, 3)) === classNumber).length;
+    if (!store.participants[id] && inClass >= 30) return send(res, 409, { error: `${classNumber}반은 이미 30명이 참여 중이에요.` });
+    if (!store.participants[id] && currentParticipants.length >= 210) return send(res, 409, { error: '수업 정원 210명이 모두 참여 중이에요.' });
     const person = store.participants[id] || { id, joinedAt: Date.now(), progress: null, result: null };
     person.lastSeenAt = Date.now();
     store.participants[id] = person;
